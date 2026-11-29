@@ -192,6 +192,14 @@ public:
   /// Whether to print function definitions.
   bool FunctionDefinitions = false;
 
+  /// Whether to print the 'unsafe' of implicit 'unsafe' expressions.
+  ///
+  /// This compensates for codegen that defensively wraps with UnsafeExpr, so
+  /// that 'unsafe' isn't printed into files that don't check strict memory
+  /// safety. Avoid introducing more uses of this; we need to compute where
+  /// UnsafeExpr is actually needed.
+  bool PrintImplicitUnsafe = true;
+
   /// Whether to print expressions.
   bool PrintExprs = false;
   
@@ -467,6 +475,10 @@ public:
   /// Suppress the argument of @unsafe(always) and emit @unsafe instead.
   bool SuppressUnsafeAlways = false;
 
+  /// Suppress the kind in `@_semantics("availability.osversion(<kind>)")` and
+  /// emit `@_semantics("availability.osversion")` instead.
+  bool SuppressOSVersionQueryKind = false;
+
   /// Suppress printing of ~Sendable in inheritance and requirement lists.
   bool SuppressTildeSendable = false;
 
@@ -476,6 +488,10 @@ public:
   /// Suppress printing of Deinitable and ~Deinitable in the inheritance
   /// clauses of protocols.
   bool SuppressDeinitableProtocol = false;
+
+  /// Print the stdlib's CChar32 typealias with its old underlying type,
+  /// Unicode.Scalar.
+  bool SuppressCChar32IsUInt32 = false;
 
   /// Whether to print the \c{/*not inherited*/} comment on factory initializers.
   bool PrintFactoryInitializerComment = true;

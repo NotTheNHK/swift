@@ -71,6 +71,7 @@ private func registerSwiftPasses() {
   registerPass(readOnlyGlobalVariablesPass, { readOnlyGlobalVariablesPass.run($0) })
   registerPass(stackProtection, { stackProtection.run($0) })
   registerPass(embeddedSwiftDiagnostics, { embeddedSwiftDiagnostics.run($0) })
+  registerPass(functionSignatureOptimization, { functionSignatureOptimization.run($0) })
 
   // Function passes
   registerPass(allocBoxToStack, { allocBoxToStack.run($0) })
@@ -92,6 +93,7 @@ private func registerSwiftPasses() {
   registerPass(destroyHoisting, { destroyHoisting.run($0) })
   registerPass(mandatoryDestroyHoisting, { mandatoryDestroyHoisting.run($0) })
   registerPass(initializeStaticGlobalsPass, { initializeStaticGlobalsPass.run($0) })
+  registerPass(forwardChainSinking, { forwardChainSinking.run($0) })
   registerPass(objCBridgingOptimization, { objCBridgingOptimization.run($0) })
   registerPass(objectOutliner, { objectOutliner.run($0) })
   registerPass(stackPromotion, { stackPromotion.run($0) })
@@ -120,7 +122,7 @@ private func registerSwiftPasses() {
   registerPass(lifetimeDependenceScopeFixupPass, { lifetimeDependenceScopeFixupPass.run($0) })
   registerPass(removeSILGenLifetimesPass, { removeSILGenLifetimesPass.run($0) })
   registerPass(lifetimeResolutionPass, { lifetimeResolutionPass.run($0) })
-  registerPass(lifetimeResolutionDiagnosePass, { lifetimeResolutionDiagnosePass.run($0) })
+  registerPass(diagnoseResolvedLifetimesPass, { diagnoseResolvedLifetimesPass.run($0) })
   registerPass(copyToBorrowOptimization, { copyToBorrowOptimization.run($0) })
   registerPass(tempRValueElimination, { tempRValueElimination.run($0) })
   registerPass(mandatoryTempRValueElimination, { mandatoryTempRValueElimination.run($0) })
@@ -135,6 +137,7 @@ private func registerSwiftPasses() {
   registerPass(packSpecialization, { packSpecialization.run($0) })
   registerPass(trivialOwnershipElimination, { trivialOwnershipElimination.run($0) })
   registerPass(lowerAddressInstructions, { lowerAddressInstructions.run($0) })
+  registerPass(verifierPass, { verifierPass.run($0) })
 
   // Instruction passes
   registerForSILCombine(BeginBorrowInst.self,      { run(BeginBorrowInst.self, $0) })
@@ -173,6 +176,7 @@ private func registerSwiftPasses() {
   registerForSILCombine(PointerToAddressInst.self,  { run(PointerToAddressInst.self, $0) })
   registerForSILCombine(RawPointerToRefInst.self,   { run(RawPointerToRefInst.self, $0) })
   registerForSILCombine(UncheckedEnumDataInst.self, { run(UncheckedEnumDataInst.self, $0) })
+  registerForSILCombine(UncheckedOwnershipInst.self, { run(UncheckedOwnershipInst.self, $0) })
   registerForSILCombine(WitnessMethodInst.self,     { run(WitnessMethodInst.self, $0) })
   registerForSILCombine(UncheckedAddrCastInst.self, { run(UncheckedAddrCastInst.self, $0) })
   registerForSILCombine(UnconditionalCheckedCastInst.self, { run(UnconditionalCheckedCastInst.self, $0) })

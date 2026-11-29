@@ -156,6 +156,8 @@ struct BridgedLoopTree {
   
   BRIDGED_INLINE SwiftInt getTopLevelLoopCount() const;
   BRIDGED_INLINE BridgedLoop getLoop(SwiftInt index) const;
+  BRIDGED_INLINE bool isInLoop(BridgedBasicBlock block) const;
+  BRIDGED_INLINE BridgedLoop getInnermostLoop(BridgedBasicBlock block) const;
   
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedBasicBlock splitEdge(BridgedBasicBlock bb, SwiftInt edgeIndex, BridgedDomTree domTree) const;
 };
@@ -255,6 +257,18 @@ struct BridgedPassContext {
   };
 
   BridgedOwnedString mangleWithDeadArgs(BridgedArrayRef bridgedDeadArgIndices, BridgedFunction function) const;
+
+  struct SignatureSpecializedArgMangling {
+    SwiftInt argIdx;
+
+    enum class Kind {
+      ownedToGuaranteed, guaranteedToOwned, dead, explode
+    } kind;
+  };
+
+  BridgedOwnedString mangleWithSignatureSpecializedArgs(BridgedArrayRef bridgedArgSpecializations,
+                                                        bool resultOwnedToGuaranteed,
+                                                        BridgedFunction function) const;
   BridgedOwnedString mangleWithClosureArgs(BridgedArrayRef closureArgManglings, BridgedFunction applySiteCallee) const;
   BridgedOwnedString mangleWithConstCaptureArgs(BridgedArrayRef bridgedConstArgs,
                                                 BridgedFunction applySiteCallee) const;
@@ -267,7 +281,7 @@ struct BridgedPassContext {
       BridgedFunction applySiteCallee) const;
   BridgedOwnedString mangleWithChangedRepresentation(BridgedFunction applySiteCallee) const;
 
-  void inlineFunction(BridgedInstruction apply, bool mandatoryInline) const;
+  bool inlineFunction(BridgedInstruction apply, bool mandatoryInline) const;
   void eraseFunction(BridgedFunction function) const;
 
   BRIDGED_INLINE bool shouldExpand(BridgedType type) const;
@@ -333,6 +347,7 @@ struct BridgedPassContext {
   BRIDGED_INLINE bool enableMoveInoutStackProtection() const;
   BRIDGED_INLINE AssertConfiguration getAssertConfiguration() const;
   bool enableSimplificationFor(BridgedInstruction inst) const;
+  bool enableMandatoryVerification(BridgedFunction function) const;
   BRIDGED_INLINE bool enableWMORequiredDiagnostics() const;
   BRIDGED_INLINE bool noAllocations() const;
 

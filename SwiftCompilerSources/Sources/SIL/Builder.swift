@@ -399,6 +399,13 @@ public struct Builder {
     return notifyNew(uoc.getAs(UncheckedOwnershipConversionInst.self))
   }
 
+  public func createUncheckedOwnership(
+    operand: Value, forwardingOwnership: Ownership
+  ) -> UncheckedOwnershipInst {
+    let uo = bridged.createUncheckedOwnership(operand.bridged, forwardingOwnership._bridged)
+    return notifyNew(uo.getAs(UncheckedOwnershipInst.self))
+  }
+
   public func createLoad(fromAddress: Value, ownership: LoadInst.LoadOwnership) -> LoadInst {
     let load = bridged.createLoad(fromAddress.bridged, ownership.rawValue)
     return notifyNew(load.getAs(LoadInst.self))
@@ -601,6 +608,11 @@ public struct Builder {
   @discardableResult
   public func createThrow(of value: Value) -> ThrowInst {
     return notifyNew(bridged.createThrow(value.bridged).getAs(ThrowInst.self))
+  }
+
+  @discardableResult
+  public func createThrowAddr() -> ThrowAddrInst {
+    return notifyNew(bridged.createThrowAddr().getAs(ThrowAddrInst.self))
   }
 
   public func createUncheckedEnumData(enum enumVal: Value,

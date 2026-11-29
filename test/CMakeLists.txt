@@ -20,6 +20,13 @@ function(swift_configure_lit_site_cfg source_path destination_path installed_nam
 
   string(REPLACE ${CMAKE_CFG_INTDIR} ${SWIFT_BUILD_MODE} LLVM_TOOLS_DIR ${LLVM_TOOLS_BINARY_DIR})
   string(REPLACE ${CMAKE_CFG_INTDIR} ${SWIFT_BUILD_MODE} LLVM_LIBS_DIR  ${LLVM_LIBRARY_DIR})
+  # Where the LLVM shared libraries live: DLL platforms put them in bin, like
+  # LLVM_SHLIB_OUTPUT_INTDIR does.
+  if(WIN32 OR CYGWIN)
+    set(SHLIBDIR ${LLVM_TOOLS_DIR})
+  else()
+    set(SHLIBDIR ${LLVM_LIBS_DIR})
+  endif()
 
   set(LIT_SWIFTLIB_DIR ${SWIFTLIB_DIR})
 
@@ -346,6 +353,7 @@ normalize_boolean_spelling(SWIFT_STDLIB_ENABLE_OBJC_INTEROP)
 normalize_boolean_spelling(SWIFT_ENABLE_BACKTRACING)
 normalize_boolean_spelling(SWIFT_ENABLE_RUNTIME_MODULE)
 normalize_boolean_spelling(SWIFT_BUILD_SWIFT_SYNTAX)
+normalize_boolean_spelling(SWIFT_ENABLE_WASM_PLUGINS)
 normalize_boolean_spelling(SWIFT_ENABLE_SYNCHRONIZATION)
 normalize_boolean_spelling(SWIFT_ENABLE_VOLATILE)
 normalize_boolean_spelling(SWIFT_SHOULD_BUILD_EMBEDDED_STDLIB)

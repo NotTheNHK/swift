@@ -1937,7 +1937,7 @@ SILGenFunction::emitInitializationForVarDecl(VarDecl *vd, bool forceImmutable,
     assert(SILDebugClient && "Debugger client doesn't support SIL");
     SILValue SV = SILDebugClient->emitLValueForVariable(vd, B);
 
-    VarLocs[vd] = VarLoc(SV, SILAccessEnforcement::Dynamic);
+    VarLocs[vd] = VarLoc(SV, SILAccessEnforcement::Unsafe);
     return InitializationPtr(new KnownAddressInitialization(SV));
   }
 
@@ -2792,7 +2792,28 @@ SILGenFunction::getVariableAddressableBuffer(VarDecl *decl,
   }
   
   assert(ownership == ValueOwnership::Shared);
-  
+
+  // The address of a guaranteed indirect argument is value_to_address of the
+  // argument. A buffer that holds a copy of it would have a different address.
+  if (auto *param = dyn_cast<ParamDecl>(decl)) {
+    auto found = GuaranteedIndirectArguments.find(param);
+    if (found != GuaranteedIndirectArguments.end() &&
+        isFullyAbstractedLowering(*this,
+                                  decl->getTypeInContext()->getRValueType(),
+                                  found->second->getType())) {
+      SILValue address = B.createValueToAddress(curLoc, found->second);
+      if (value->getType().isMoveOnlyWrapped()) {
+        address = B.createCopyableToMoveOnlyWrapperAddr(curLoc, address);
+      }
+      if (address->getType().isMoveOnly()) {
+        address = B.createMarkUnresolvedNonCopyableValueInst(
+            address.getLoc(), address,
+            MarkUnresolvedNonCopyableValueInst::CheckKind::NoConsumeOrAssign);
+      }
+      return address;
+    }
+  }
+
   // Check whether the in-memory representation has already been forced.
   if (state) {
     return state->storeBorrow;

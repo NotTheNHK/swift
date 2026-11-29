@@ -656,6 +656,7 @@ static StringRef getDumpString(OptimizationMode mode) {
   case OptimizationMode::ForSize:
     return "ForSize";
   }
+  llvm_unreachable("covered switch");
 }
 static StringRef getDumpString(NonSendableKind kind) {
   switch (kind) {
@@ -664,6 +665,7 @@ static StringRef getDumpString(NonSendableKind kind) {
   case NonSendableKind::Specific:
     return "Specific";
   }
+  llvm_unreachable("covered switch");
 }
 static StringRef getDumpString(FunctionRefInfo::ApplyLevel applyLevel) {
   switch (applyLevel) {
@@ -674,6 +676,7 @@ static StringRef getDumpString(FunctionRefInfo::ApplyLevel applyLevel) {
   case FunctionRefInfo::ApplyLevel::DoubleApply:
     return "double_apply";
   }
+  llvm_unreachable("covered switch");
 }
 static StringRef getDumpString(ExplicitSafety safety) {
   switch (safety) {
@@ -684,6 +687,7 @@ static StringRef getDumpString(ExplicitSafety safety) {
   case ExplicitSafety::Unsafe:
     return "unsafe";
   }
+  llvm_unreachable("covered switch");
 }
 static StringRef getDumpString(ExecutionSemantics semantics) {
   switch (semantics) {
@@ -692,6 +696,7 @@ static StringRef getDumpString(ExecutionSemantics semantics) {
   case ExecutionSemantics::Once:
     return "exactly_once";
   }
+  llvm_unreachable("covered switch");
 }
 static StringRef getDumpString(ConformanceEntryKind kind) {
   switch (kind) {
@@ -4996,13 +5001,6 @@ public:
     printFoot();
   }
 
-  void visitNamedOpaqueReturnTypeRepr(NamedOpaqueReturnTypeRepr *T,
-                                      Label label) {
-    printCommon("type_named_opaque_return", label);
-    printRec(T->getBase(), Label::optional("base"));
-    printFoot();
-  }
-
   void visitExistentialTypeRepr(ExistentialTypeRepr *T, Label label) {
     printCommon("type_existential", label);
     printRec(T->getConstraint(), Label::optional("constraint"));
@@ -5664,6 +5662,13 @@ public:
   void visitSemanticsAttr(SemanticsAttr *Attr, Label label) {
     printCommon(Attr, "semantics_attr", label);
     printFieldQuoted(Attr->Value, Label::always("value"));
+    printFoot();
+  }
+  void visitTailAllocatedAttr(TailAllocatedAttr *Attr, Label label) {
+    printCommon(Attr, "tail_allocated_attr", label);
+    printFieldQuoted(Attr->getCountsName().str(), Label::always("counts"));
+    for (auto *tyR : Attr->getTypeReprs())
+      printRec(tyR, Label::optional("type_repr"));
     printFoot();
   }
   void visitTargetAttr(TargetAttr *Attr, Label label) {
@@ -6740,6 +6745,10 @@ namespace {
               printFieldQuoted(param.getInternalLabel().str(),
                                Label::always("internal_name"));
             dumpParameterFlags(param.getParameterFlags());
+            if (!param.hasBodyAccess())
+              printFieldRaw(
+                  [&](raw_ostream &OS) { param.getAccessScope().print(OS); },
+                  Label::always("access_scope"));
 
             printRec(param.getPlainType(), Label::optional("plain_type"));
 
@@ -6874,6 +6883,9 @@ namespace {
           printFieldQuoted(str, Label::always("lifetime"));
         }
       }
+
+      if (auto numScopeParams = T->getScopeSignature().getNumParams())
+        printField(numScopeParams, Label::always("num_scope_params"));
 
       printClangTypeRec(T->getClangTypeInfo(), T->getASTContext(),
                         Label::optional("clang_type_info"));

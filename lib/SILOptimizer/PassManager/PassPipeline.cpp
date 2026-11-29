@@ -91,10 +91,18 @@ static void addMandatoryDebugSerialization(SILPassPipelinePlan &P) {
 static void addLifetimeResolutionPasses(SILPassPipelinePlan &P) {
   P.addClosureLifetimeFixup();
 
+  // Eliminate SILGen's copies of borrowed values that are only used as borrows.
+  P.addMergeBorrowScopes();
+  P.addCopyToBorrowOptimization();
+  P.addCopySinking();
+
   // Main sequence for LifetimeResolution
   P.addRemoveSILGenLifetimes();
   P.addLifetimeResolution();
-  P.addLifetimeResolutionDiagnose();
+  P.addDiagnoseResolvedLifetimes();
+
+  // Run the verifier in non-asserts builds to double-check LifetimeResolution.
+  P.addVerifier();
 
   // Remaining pieces of DefiniteInitialization we still rely-on.
   P.addLetPropertyLowering();
@@ -169,8 +177,6 @@ static void addMandatoryDiagnosticOptPipeline(SILPassPipelinePlan &P) {
     P.addRawSILInstLowering();
   }
 
-  P.addAddressLowering();
-
   // TODO: remove this once CapturePromotion deletes specialized functions itself.
   P.addDiagnosticDeadFunctionElimination();
 
@@ -210,6 +216,8 @@ static void addMandatoryDiagnosticOptPipeline(SILPassPipelinePlan &P) {
   // until we can audit the later part of the pipeline. Eventually, this should
   // occur before IRGen.
   P.addMoveOnlyTypeEliminator();
+
+  P.addAddressLowering();
 
 #ifndef NDEBUG
   // Add a verification pass to check our work when skipping
@@ -627,6 +635,7 @@ void addFunctionPasses(SILPassPipelinePlan &P,
   P.addSemanticARCOpts();
   P.addCopyToBorrowOptimization();
   P.addCopySinking();
+  P.addForwardChainSinking();
 
   P.addCOWOpts();
   P.addPerformanceConstantPropagation();
@@ -669,7 +678,10 @@ void addFunctionPasses(SILPassPipelinePlan &P,
   P.addSemanticARCOpts();
   P.addCopyToBorrowOptimization();
 
-  P.addVerifyOwnership();
+  // Add verification checkpoints within the pipeline. This is especially
+  // important to verify OSSA ownership within the pipeline and not only
+  // at the end of the OSSA pipeline (in OwnershipModelEliminator).
+  P.addVerifier();
 }
 
 static void addPerfDebugSerializationPipeline(SILPassPipelinePlan &P) {
@@ -1061,6 +1073,13 @@ SILPassPipelinePlan::getPerformancePassPipeline(const SILOptions &Options) {
   }
   P.addSemanticARCOpts();
   P.addCopyToBorrowOptimization();
+
+  // Remove dynamic access enforcement before serialization: after
+  // serialization, functions which can be inlined into client modules may be
+  // removed. Then AccessEnforcementWMO would not see all accesses of non-public
+  // declarations anymore (which matters with aggressive CMO and in Embedded
+  // Swift). This also lets client modules benefit from the optimization.
+  P.addAccessEnforcementWMO();
 
   P.addCrossModuleOptimization();
   P.addConformanceCheckOptimization();

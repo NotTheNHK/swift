@@ -126,29 +126,41 @@ directRecordMemberLookup(ClangImporter &Importer,
                          UnifiedStatsReporter *stats) {
   SmallVector<const clang::NamedDecl *, 4> result;
 
-  // Class template instances aren't in the lookup table.
-  // Import all member names to figure out which one(s) we're looking for.
-  if (isa<clang::ClassTemplateSpecializationDecl>(whereDecl)) {
+  // Class template instances (and member classes instantiated with them)
+  // aren't in the lookup table. Import all member names to figure out which
+  // imported names we're looking for.
+  auto *cxxWhereDecl = dyn_cast<clang::CXXRecordDecl>(whereDecl);
+  if (isa<clang::ClassTemplateSpecializationDecl>(whereDecl) ||
+      (cxxWhereDecl && cxxWhereDecl->getInstantiatedFromMemberClass())) {
     // TODO: we could make this faster if we can cache class templates in the
     //       lookup table as well.
 
-    for (auto *member : whereDecl->decls()) {
-      auto *namedDecl = dyn_cast<clang::NamedDecl>(member);
-      if (!namedDecl)
-        continue;
-
+    auto considerMember = [&](const clang::NamedDecl *namedDecl) {
       if (stats)
         ++stats->getFrontendCounters()
               .ClangRecordMemberLookupTemplateMembersScanned;
 
       auto memberName = Importer.importName(namedDecl);
       if (!memberName)
-        continue;
+        return;
 
       // Use the base names here because *sometimes* our input name won't have
       // any arguments.
       if (name.getBaseName() == memberName.getBaseName())
         result.push_back(namedDecl);
+    };
+
+    for (auto *member : whereDecl->decls()) {
+      auto *ND = dyn_cast<clang::NamedDecl>(member);
+      if (!ND)
+        continue;
+
+      considerMember(ND);
+
+      // Unscoped enums have their enumerators in the enclosing record.
+      if (auto *ED = dyn_cast<clang::EnumDecl>(ND); ED && !ED->isScoped())
+        for (auto *ECD : ED->enumerators())
+          considerMember(ECD);
     }
 
     return result;
@@ -243,8 +255,7 @@ TinyPtrVector<ValueDecl *> CXXNamespaceMemberLookup::evaluate(
     if (auto *stats = ctx.Stats)
       ++stats->getFrontendCounters().ClangNamespaceMemberLookupMatched;
 
-    if (auto *importedDecl =
-            ctx.getClangModuleLoader()->importDeclDirectly(foundDecl))
+    if (auto *importedDecl = Importer.importDeclDirectly(foundDecl))
       collector.add(cast<ValueDecl>(importedDecl));
   }
   return result;
@@ -256,7 +267,8 @@ void importer::forEachCXXNamespaceMember(
   auto *namespaceDecl =
       cast<clang::NamespaceDecl>(namespaceEnum->getClangDecl());
   auto &ctx = namespaceEnum->getASTContext();
-  auto *clangModuleLoader = ctx.getClangModuleLoader();
+  auto *clangModuleLoader =
+      static_cast<ClangImporter *>(ctx.getClangModuleLoader());
 
   // Keep track of which names we've seen and which decls we've imported.
   // When we lookup a member by name, we import all of them at once.
@@ -385,7 +397,6 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
   CollectLookupResults collector(name.getBaseName(), result, Importer.Impl);
 
   // Find the results that are actually a member of "recordDecl".
-  ClangModuleLoader *clangModuleLoader = ctx.getClangModuleLoader();
   for (const clang::NamedDecl *found : directResults) {
     // We should not import 'found' if the following are all true:
     //
@@ -412,7 +423,7 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
       continue;
 
     auto *imported =
-        cast_or_null<ValueDecl>(clangModuleLoader->importDeclDirectly(found));
+        cast_or_null<ValueDecl>(Importer.importDeclDirectly(found));
     if (!imported)
       continue;
 
@@ -425,13 +436,13 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
         if (alternate->getBaseName() != name.getBaseName() ||
             alternate->getDeclContext() != imported->getDeclContext())
           continue;
-        if (auto *clonedAlternate = clangModuleLoader->importBaseMemberDecl(
+        if (auto *clonedAlternate = Importer.importBaseMemberDecl(
                 alternate, inheritingDecl, inheritance))
           result.push_back(clonedAlternate);
       }
 
-      imported = clangModuleLoader->importBaseMemberDecl(
-          imported, inheritingDecl, inheritance);
+      imported =
+          Importer.importBaseMemberDecl(imported, inheritingDecl, inheritance);
       if (!imported)
         continue;
     }
@@ -453,7 +464,7 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
       auto ownVD = dyn_cast<VarDecl>(m);
       if (ownVD && ownVD->hasName() && ownVD->getBaseName() == name &&
           !ownVD->hasClangNode() &&
-          !clangModuleLoader->getOriginalForClonedMember(ownVD)) {
+          !Importer.getOriginalForClonedMember(ownVD)) {
         derivedHasOwnSynthesizedVar = true;
         break;
       }
@@ -464,14 +475,14 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
       auto namedMember = dyn_cast<ValueDecl>(member);
       if (!namedMember || !namedMember->hasName() ||
           namedMember->getBaseName() != name ||
-          clangModuleLoader->isMemberSynthesizedPerType(namedMember) ||
-          clangModuleLoader->getOriginalForClonedMember(namedMember))
+          Importer.isMemberSynthesizedPerType(namedMember) ||
+          Importer.getOriginalForClonedMember(namedMember))
         continue;
 
       if (derivedHasOwnSynthesizedVar && isa<VarDecl>(namedMember))
         continue;
 
-      auto *imported = clangModuleLoader->importBaseMemberDecl(
+      auto *imported = Importer.importBaseMemberDecl(
           namedMember, inheritingDecl, inheritance);
       if (!imported)
         continue;
@@ -524,7 +535,7 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
         // Skip circular bases to avoid unbounded recursion
         continue;
 
-      if (auto import = clangModuleLoader->importDeclDirectly(baseRecord)) {
+      if (auto import = Importer.importDeclDirectly(baseRecord)) {
         // If we are looking up the base class, go no further. We will have
         // already found it during the other lookup.
         if (cast<ValueDecl>(import)->getName() == name)
@@ -577,6 +588,49 @@ TinyPtrVector<ValueDecl *> ClangRecordMemberLookup::evaluate(
         result.push_back(asReference);
     }
   }
+
+  return result;
+}
+
+TinyPtrVector<ValueDecl *>
+importer::lookupDirectWithoutExtensions(NominalTypeDecl *decl, DeclName name) {
+  ASTContext &ctx = decl->getASTContext();
+  auto *importer = static_cast<ClangImporter *>(ctx.getClangModuleLoader());
+
+  TinyPtrVector<ValueDecl *> result;
+
+  if (name.getBaseName().isOperator()) {
+    auto underlyingId = getOperatorName(ctx, name.getBaseIdentifier());
+    TinyPtrVector<ValueDecl *> underlyingFuncs = evaluateOrDefault(
+        ctx.evaluator, ClangRecordMemberLookup({decl, underlyingId}), {});
+    for (auto it : underlyingFuncs) {
+      if (auto synthesizedFunc =
+              importer->getCXXSynthesizedOperatorFunc(cast<FuncDecl>(it)))
+        result.push_back(synthesizedFunc);
+    }
+  } else {
+    // See if there is a Clang decl with the given name.
+    result = evaluateOrDefault(ctx.evaluator,
+                               ClangRecordMemberLookup({decl, name}), {});
+  }
+
+  // Check if there are any synthesized Swift members that match the name.
+  for (auto member : decl->getCurrentMembersWithoutLoading()) {
+    if (auto namedMember = dyn_cast<ValueDecl>(member)) {
+      if (namedMember->hasName() && namedMember->getName().matchesRef(name) &&
+          // Make sure we don't add duplicate entries, as that would wrongly
+          // imply that lookup is ambiguous.
+          !llvm::is_contained(result, namedMember)) {
+        result.push_back(namedMember);
+      }
+    }
+  }
+
+  // ClangRecordMemberLookup matches by base name only.
+  if (name.isCompoundName())
+    llvm::erase_if(result, [&](ValueDecl *found) {
+      return !found->getName().matchesRef(name);
+    });
 
   return result;
 }
@@ -1253,4 +1307,37 @@ FuncDecl *ClangImporter::Implementation::lookupAndImportOperatorBool(
   // the look up again:
   importedOperatorBoolCache[Struct] = func;
   return func;
+}
+
+const clang::CXXMethodDecl *
+ClangImporter::lookupCXXAssignmentOperator(const clang::CXXRecordDecl *decl,
+                                           bool isMove) {
+  if (decl->isAnonymousStructOrUnion())
+    return nullptr;
+
+  auto &sema = Impl.getClangSema();
+  auto *record = const_cast<clang::CXXRecordDecl *>(decl);
+
+  clang::CXXMethodDecl *assignOp =
+      isMove ? sema.LookupMovingAssignment(record, /*Quals=*/0,
+                                           /*RValueThis=*/false,
+                                           /*ThisQuals=*/0)
+             : sema.LookupCopyingAssignment(record, clang::Qualifiers::Const,
+                                            /*RValueThis=*/false,
+                                            /*ThisQuals=*/0);
+
+  if (!assignOp)
+    return nullptr;
+
+  if (!assignOp->isCopyAssignmentOperator() &&
+      !assignOp->isMoveAssignmentOperator())
+    return nullptr;
+
+  if (assignOp->isDeleted())
+    return nullptr;
+
+  if (assignOp->getAccess() != clang::AS_public)
+    return nullptr;
+
+  return assignOp;
 }

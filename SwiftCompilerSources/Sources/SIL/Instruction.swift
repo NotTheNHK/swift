@@ -145,6 +145,11 @@ public class Instruction : CustomStringConvertible, Hashable {
     return bridged.mayRelease()
   }
 
+  /// True if this instruction allocates memory on the stack, e.g. an `alloc_stack`.
+  public final var isAllocatingStack: Bool {
+    return bridged.isAllocatingStack()
+  }
+
   public final var hasUnspecifiedSideEffects: Bool {
     return bridged.mayHaveSideEffects()
   }
@@ -304,7 +309,7 @@ private struct FindPointerOrGlobalWalker : AddressUseDefWalker {
     switch accessBase {
     case .box, .stack, .class, .tail, .argument, .yield, .storeBorrow, .index:
       return .continueWalk
-    case .global, .pointer, .unidentified:
+    case .global, .pointer, .borrowMutateAccessor, .unidentified:
       return .abortWalk
     }
   }
@@ -756,6 +761,10 @@ final public class DebugValueInst : Instruction, DebugVariableInstruction, MetaI
     return bridged.DebugValue_hasVarInfo() ? bridged.DebugValue_getVarInfo() : nil
   }
 
+  /// The type of the variable: the stored variable type, the return type of the debug
+  /// reconstruction block or, otherwise, the operand type.
+  public var varType: Type { bridged.DebugValue_getVarType().type }
+
   public var debugReconstructionBlock: BasicBlock? {
     bridged.DebugValue_getDebugReconstructionBlock().block
   }
@@ -946,10 +955,11 @@ final public class DeallocExistentialBoxInst : Instruction, UnaryInstruction, De
 //===----------------------------------------------------------------------===//
 
 @_semantics("fast_cast")
-public protocol LoadInstruction: SingleValueInstruction, UnaryInstruction {}
+public protocol LoadInstruction: SingleValueInstruction {}
 
 extension LoadInstruction {
-  public var address: Value { operand.value }
+  public var addressOperand: Operand { operands[0] }
+  public var address: Value { addressOperand.value }
 }
 
 final public class LoadInst : SingleValueInstruction, LoadInstruction {
@@ -1194,6 +1204,12 @@ class DeinitExistentialValueInst : Instruction {}
 final public
 class OpenExistentialAddrInst : SingleValueInstruction, UnaryInstruction {
   public var isImmutable: Bool { bridged.OpenExistentialAddr_isImmutable() }
+
+  public func set(isImmutable: Bool, context: some MutatingContext) {
+    context.notifyInstructionsChanged()
+    bridged.OpenExistentialAddr_setImmutable(isImmutable)
+    context.notifyInstructionChanged(self)
+  }
 }
 
 final public
@@ -1803,6 +1819,32 @@ final public class ApplyInst : SingleValueInstruction, FullApplySite {
     }
     return selfAddress
   }
+
+  /// The self of a borrow or mutate accessor with an address result.
+  public var selfOfBorrowMutateAccessorAddressResult: Value? {
+    guard functionConvention.hasAddressResult else {
+      return nil
+    }
+    return selfArgument
+  }
+
+  /// The address-typed self of a borrow or mutate accessor with an address result.
+  public var selfAddressOfBorrowMutateAccessorAddressResult: Value? {
+    guard functionConvention.hasAddressResult,
+          let selfAddress = selfArgument, selfAddress.type.isAddress else {
+      return nil
+    }
+    return selfAddress
+  }
+
+  /// The object-typed self of a borrow or mutate accessor with an address result.
+  public var selfObjectOfBorrowMutateAccessorAddressResult: Value? {
+    guard functionConvention.hasAddressResult,
+          let selfObject = selfArgument, !selfObject.type.isAddress else {
+      return nil
+    }
+    return selfObject
+  }
 }
 
 final public class FunctionExtractIsolationInst : SingleValueInstruction {}
@@ -1883,6 +1925,9 @@ final public class CopyableToMoveOnlyWrapperAddrInst
   : SingleValueInstruction, UnaryInstruction {}
 
 final public class MoveOnlyWrapperToCopyableAddrInst
+  : SingleValueInstruction, UnaryInstruction {}
+
+final public class ValueToAddressInst
   : SingleValueInstruction, UnaryInstruction {}
 
 final public class UncheckedOwnershipInst: SingleValueInstruction, UnaryInstruction {}
@@ -2102,6 +2147,22 @@ final public class BeginBorrowInst : SingleValueInstruction, UnaryInstruction, B
 
 final public class LoadBorrowInst : SingleValueInstruction, LoadInstruction, BeginBorrowInstruction {
 
+  /// The optional value hint.
+  ///
+  /// If not nil, the loaded value is exactly the value of the value hint.
+  /// This is used if the `load_borrow` cannot be replaced by the value hint in OSSA because it would violate
+  /// ownership rules, e.g. if the value hint is consumed (e.g. by a `store`) before the `load_borrow`.
+  /// The value hint is not an ownership use, i.e. it does not need to be alive at the `load_borrow`.
+  public var valueHint: Value? { operands.count == 2 ? operands[1].value : nil }
+
+  /// Sets the value hint, which must have the same type as the `load_borrow`.
+  /// The caller is responsible that the loaded value is exactly the value of `valueHint`.
+  public func set(valueHint: Value, _ context: some MutatingContext) {
+    context.notifyInstructionsChanged()
+    bridged.LoadBorrow_setValueHint(valueHint.bridged)
+    context.notifyInstructionChanged(self)
+  }
+
   // True if the invariants on `load_borrow` have not been checked and should not be strictly enforced.
   //
   // This can only occur during raw SIL before move-only checking occurs. Developers can write incorrect
@@ -2158,6 +2219,16 @@ final public class BeginAccessInst : SingleValueInstruction, UnaryInstruction {
     context.notifyInstructionsChanged()
     bridged.BeginAccess_setAccessKind(accessKind.rawValue)
     context.notifyInstructionChanged(self)
+  }
+
+  /// True if the access scope forbids mutating the memory.
+  public var isReadOnly: Bool {
+    switch accessKind {
+    case .modify, .deinit:
+      return false
+    case .read, .`init`:
+      return true
+    }
   }
 
   // The raw values must match SILAccessEnforcement.

@@ -733,9 +733,7 @@ public:
   }
 
   /// Verify that this SILValue and its uses respects ownership invariants.
-  ///
-  /// \p DEBlocks is nullptr when OSSA lifetimes are complete.
-  void verifyOwnership(DeadEndBlocks *DEBlocks) const;
+  void verifyOwnership() const;
 
   SWIFT_DEBUG_DUMP;
 };
@@ -1065,6 +1063,7 @@ ValueOwnershipKind::getForwardingOperandOwnership(bool allowUnowned) const {
   case OwnershipKind::Owned:
     return OperandOwnership::ForwardingConsume;
   }
+  llvm_unreachable("covered switch");
 }
 
 /// A formal SIL reference to a value, suitable for use as a stored
@@ -1114,7 +1113,8 @@ public:
   Operand(SILInstruction *owner, SILValue theValue)
       : TheValue(theValue), Owner(owner),
         customBits(0), lastInitializedBitfieldID(0) {
-    insertIntoCurrent();
+    if (theValue)
+      insertIntoCurrent();
   }
 
   /// Operands are not copyable.

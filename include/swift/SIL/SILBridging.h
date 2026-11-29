@@ -312,6 +312,7 @@ struct BridgedType {
   BRIDGED_INLINE SWIFT_IMPORT_UNSAFE BridgedASTType getRawLayoutSubstitutedLikeType() const;
   BRIDGED_INLINE SWIFT_IMPORT_UNSAFE BridgedASTType getRawLayoutSubstitutedCountType() const;
   BRIDGED_INLINE bool mayHaveCustomDeinit(BridgedFunction f) const;
+  BRIDGED_INLINE bool isOrContainsRawLayout(BridgedFunction f) const;
   BRIDGED_INLINE SwiftInt getCaseIdxOfEnumType(BridgedStringRef name) const;
   static BRIDGED_INLINE SwiftInt getMaxNumFieldsToExpand();
   static BRIDGED_INLINE SwiftInt getNumBoxFields(BridgedCanType boxTy);
@@ -656,6 +657,8 @@ struct BridgedFunction {
   BRIDGED_INLINE bool isExportedSpecialization() const;
   BRIDGED_INLINE bool hasOwnershipForTrivialValues() const;
   BRIDGED_INLINE void setOwnershipForTrivialValues(bool hotv) const;
+  BRIDGED_INLINE bool hasUnresolvedLifetimes() const;
+  BRIDGED_INLINE void setHasUnresolvedLifetimes(bool unresolved) const;
   bool isTrapNoReturn() const;
   bool isConvertPointerToPointerArgument() const;
   bool isAddressor() const;
@@ -663,6 +666,7 @@ struct BridgedFunction {
   bool isAutodiffVJP() const;
   bool isAutodiffSubsetParametersThunk() const;
   SwiftInt specializationLevel() const;
+  SwiftInt closureSpecializationLevel() const;
   SWIFT_IMPORT_UNSAFE BridgedSubstitutionMap getMethodSubstitutions(BridgedSubstitutionMap contextSubs,
                                                                     BridgedCanType selfType) const;
   BRIDGED_INLINE OptionalSourceFileKind getSourceFileKind() const;
@@ -776,6 +780,8 @@ struct BridgedSILDebugVariable {
   BRIDGED_INLINE swift::SILDebugVariable unbridge() const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE OptionalBridgedDebugScope getScope() const;
   BRIDGED_INLINE bool isLet() const;
+  BRIDGED_INLINE void clearType();
+  BRIDGED_INLINE void clearDIExpr();
 };
 
 struct BridgedInstruction {
@@ -807,6 +813,7 @@ struct BridgedInstruction {
   BRIDGED_INLINE bool mayRelease() const;
   BRIDGED_INLINE bool mayHaveSideEffects() const;
   BRIDGED_INLINE bool maySuspend() const;
+  BRIDGED_INLINE bool isAllocatingStack() const;
   BRIDGED_INLINE bool shouldBeForwarding() const;
   BRIDGED_INLINE bool isIdenticalTo(BridgedInstruction inst) const;
   BRIDGED_INLINE SwiftInt getRawIndexInBlock() const;
@@ -873,6 +880,7 @@ struct BridgedInstruction {
   BRIDGED_INLINE SwiftInt LoadInst_getLoadOwnership() const ;
   BRIDGED_INLINE bool LoadBorrowInst_isUnchecked() const ;
   BRIDGED_INLINE void LoadBorrowInst_setUnchecked(bool unchecked) const;
+  BRIDGED_INLINE void LoadBorrow_setValueHint(BridgedValue v) const;
   BRIDGED_INLINE BuiltinValueKind BuiltinInst_getID() const;
   BRIDGED_INLINE IntrinsicID BuiltinInst_getIntrinsicID() const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedStringRef BuiltinInst_getName() const;
@@ -897,6 +905,7 @@ struct BridgedInstruction {
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedConformanceArray InitExistentialMetatypeInst_getConformances() const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedCanType InitExistentialMetatypeInst_getFormalConcreteType() const;
   BRIDGED_INLINE bool OpenExistentialAddr_isImmutable() const;
+  BRIDGED_INLINE void OpenExistentialAddr_setImmutable(bool immutable) const;
   BRIDGED_INLINE BridgedGenericEnvironment OpenExistentialRefInst_getDefinedGenericEnvironment() const;
   BRIDGED_INLINE BridgedGenericEnvironment
   OpenCOMExistentialInst_getDefinedGenericEnvironment() const;
@@ -1110,6 +1119,7 @@ struct BridgedInstruction {
 
   BRIDGED_INLINE bool DebugValue_hasVarInfo() const;
   BRIDGED_INLINE BridgedSILDebugVariable DebugValue_getVarInfo() const;
+  BRIDGED_INLINE BridgedType DebugValue_getVarType() const;
 
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE OptionalBridgedBasicBlock
   DebugValue_getDebugReconstructionBlock() const;
@@ -1461,6 +1471,8 @@ struct BridgedBuilder{
       BridgedCanType targetFormalType, bool isCopy) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createUncheckedOwnershipConversion(
         BridgedValue op, BridgedValue::Ownership ownership) const;
+  SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createUncheckedOwnership(
+        BridgedValue op, BridgedValue::Ownership forwardingOwnership) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createLoad(BridgedValue op, SwiftInt ownership) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createLoadBorrow(BridgedValue op) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createBeginDeallocRef(BridgedValue reference,
@@ -1515,6 +1527,7 @@ struct BridgedBuilder{
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createReturnBorrow(BridgedValue op,
                                                                            BridgedValueArray enclosingValues) const;
   SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createThrow(BridgedValue op) const;
+  SWIFT_IMPORT_UNSAFE BRIDGED_INLINE BridgedInstruction createThrowAddr() const;
   SWIFT_IMPORT_UNSAFE BridgedInstruction createSwitchEnumInst(BridgedValue enumVal,
                                           OptionalBridgedBasicBlock defaultBlock,
                                           const void * _Nullable enumCases, SwiftInt numEnumCases) const;
@@ -1848,6 +1861,7 @@ struct BridgedVerifier {
                             BridgedArgument atArgument);
   static void verifierError(BridgedStringRef message,
                             BridgedValue atValue);
+  static void verifyOwnership(BridgedValue value);
 };
 
 struct BridgedUtilities {

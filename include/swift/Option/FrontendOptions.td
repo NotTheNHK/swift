@@ -633,6 +633,11 @@ def debug_crash_after_parse : Flag<["-"], "debug-crash-after-parse">,
   DebugCrashOpt, Flags<[HelpHidden]>,
   HelpText<"Deprecated alias for -debug-crash-after-type-checking">;
 
+def debug_duplicate_closure_discriminators
+  : Flag<["-"], "debug-duplicate-closure-discriminators">,
+    Flags<[HelpHidden]>,
+    HelpText<"Assign all closures the same discriminator">;
+
 def debug_test_dependency_scan_cache_serialization: Flag<["-"], "test-dependency-scan-cache-serialization">,
    HelpText<"After performing a dependency scan, serialize and then deserialize the scanner's internal state.">;
 
@@ -806,9 +811,6 @@ def pch_disable_validation : Flag<["-"], "pch-disable-validation">,
 def version_independent_apinotes : Flag<["-"], "version-independent-apinotes">,
   HelpText<"Input clang modules carry all versioned APINotes">;
 
-def disable_sil_ownership_verifier : Flag<["-"], "disable-sil-ownership-verifier">,
-  HelpText<"Do not verify ownership invariants during SIL Verification ">;
-
 def suppress_static_exclusivity_swap : Flag<["-"], "suppress-static-exclusivity-swap">,
   HelpText<"Suppress static violations of exclusive access with swap()">;
 
@@ -819,10 +821,6 @@ def enable_experimental_static_assert :
 def disable_subst_sil_function_types :
   Flag<["-"], "disable-subst-sil-function-types">,
   HelpText<"Disable substituted function types for SIL type lowering of function values">;
-
-def enable_experimental_named_opaque_types :
-  Flag<["-"], "enable-experimental-named-opaque-types">,
-  HelpText<"Enable experimental support for named opaque result types">;
 
 def enable_explicit_existential_types :
   Flag<["-"], "enable-explicit-existential-types">,
@@ -1170,9 +1168,6 @@ def sil_verify_all : Flag<["-"], "sil-verify-all">,
 
 def sil_verify_none : Flag<["-"], "sil-verify-none">,
   HelpText<"Completely disable SIL verification">;
-
-def sil_ownership_verify_all : Flag<["-"], "sil-ownership-verify-all">,
-  HelpText<"Verify ownership after each transform">;
 
 def sil_region_isolation_assert_on_unknown_pattern :
   Flag<["-"], "sil-region-isolation-assert-on-unknown-pattern">,
