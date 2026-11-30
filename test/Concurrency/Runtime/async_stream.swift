@@ -439,7 +439,7 @@ final class UncheckedExpectation: @unchecked Sendable {
         expectTrue(expectation.fulfilled)
       }
 
-      tests.test("finish(throwing:) from onTermination on cancellation throws the error passed to finish") {
+      tests.test("finish(throwing:) from onTermination on cancellation throws the error passed to finish(throwing:)") {
         let thrownError = SomeError()
 
         let (controlStream, controlContinuation) = AsyncStream<Int>.makeStream()
@@ -447,9 +447,11 @@ final class UncheckedExpectation: @unchecked Sendable {
 
         let task = Task { @MainActor () -> Error? in
           let stream = AsyncThrowingStream<Int, Error> { continuation in
-            continuation.onTermination = { @Sendable termination in
+            continuation.onTermination = { termination in
               if case .cancelled = termination {
                 continuation.finish(throwing: thrownError)
+              } else {
+                expectUnreachable("expected `.cancelled` termination reason got `.finished(Failure)`")
               }
             }
           }
@@ -482,11 +484,13 @@ final class UncheckedExpectation: @unchecked Sendable {
 
         let task = Task { @MainActor () -> Error? in
           let stream = AsyncThrowingStream<Int, Error> { continuation in
-            continuation.onTermination = { @Sendable termination in
+            continuation.onTermination = { termination in
               if case .cancelled = termination {
                 // Only the first finish(throwing:) should decide the outcome
                 continuation.finish(throwing: firstError)
                 continuation.finish(throwing: secondError)
+              } else {
+                expectUnreachable("expected `.cancelled` termination reason got `.finished(Failure)`")
               }
             }
           }
@@ -512,9 +516,9 @@ final class UncheckedExpectation: @unchecked Sendable {
 
       // A `next()` that arrives while the stream is in the `.terminating` state,
       // but before the `onTermination` handler has called `finish(throwing:)`
-      // must not finalize the termination as it would drop the handler-supplied failure.
+      // must not finalize the termination as it would drop the handler-supplied error.
       //
-      // Which consumer observes that failure is deliberately NOT specified: the
+      // Which consumer observes that error is deliberately NOT specified: the
       // handler-supplied error goes to whichever consumer is resumed first. When
       // cancellation wins the race against the cancelled task's own `next()`
       // registration, termination begins from a state with no waiting consumer,
@@ -524,9 +528,10 @@ final class UncheckedExpectation: @unchecked Sendable {
       // is delivered to exactly one consumer and never silently dropped.
       tests.test("finish(throwing:) from onTermination is delivered to exactly one consumer") {
         let thrownError = SomeError()
-        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
+
         let (outcomeStream, outcomeContinuation) = AsyncStream<Error?>.makeStream()
 
+        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
         continuation.onTermination = { termination in
           Task.immediateDetached {
             do {
@@ -540,7 +545,7 @@ final class UncheckedExpectation: @unchecked Sendable {
           continuation.finish(throwing: thrownError)
         }
 
-        let task = Task.immediate {
+        let task = Task.immediate { @MainActor in
           do {
             for try await _ in stream {}
             outcomeContinuation.yield(nil)
@@ -548,6 +553,7 @@ final class UncheckedExpectation: @unchecked Sendable {
             outcomeContinuation.yield(error)
           }
         }
+
         task.cancel()
 
         let outcome = await outcomeStream
@@ -563,12 +569,11 @@ final class UncheckedExpectation: @unchecked Sendable {
         let secondError = SomeError(value: 2)
 
         let stream = AsyncThrowingStream<Void, Error> { continuation in
-          // The stream is finished with `firstError`
+          // Finish the stream with `firstError`
           continuation.finish(throwing: firstError)
-
-          continuation.onTermination = { reason in
-            if case .finished = reason {
-              // Since the stream is alredy finished,
+          continuation.onTermination = { termination in
+            if case .finished = termination {
+              // The stream is alredy finished,
               // calling `finish(throwing:)` again shoule be a no-op
               continuation.finish(throwing: secondError)
             } else {
@@ -591,18 +596,17 @@ final class UncheckedExpectation: @unchecked Sendable {
 
       tests.test("onTermination handler is released after the stream terminates") {
         let (stream, continuation) = AsyncStream<Int>.makeStream()
+        var iterator = stream.makeAsyncIterator()
 
         // Terminate the stream first
         continuation.finish()
 
         // Setting the handler now stores it in the terminal state, but never calls it
-        continuation.onTermination = { @Sendable _ in
+        continuation.onTermination = { _ in
           fatalError("Unexpectedly triggered termination handler")
         }
 
-        var iterator = stream.makeAsyncIterator()
-        let value = await iterator.next()
-        expectNil(value)
+        expectNil(await iterator.next(isolation: #isolation))
 
         // Per the documented `onTermination` contract, the handler is released
         // once the stream has reached its terminal state
@@ -686,18 +690,18 @@ final class UncheckedExpectation: @unchecked Sendable {
         let consumer2 = makeConsumingTaskWithIndex(2)
         expectEqual(await controlIterator.next(isolation: #isolation), 2)
 
-        // Ensure the iterators are suspended
+        // Ensure both consumers are suspended
         await MainActor.run {}
 
-        // Terminate the stream
+        // Terminate the stream while both consumers are suspended
         continuation.finish()
 
-        // Ensure the consuming Tasks both complete
+        // Ensure both consumers complete
         _ = await consumer1.value
         _ = await consumer2.value
       }
 
-      tests.test("finish by throwing behavior with multiple consumers") {
+      tests.test("finish(throwing:) behavior with multiple consumers") {
         let thrownError = SomeError()
         var errorCount = 0
         var nilCount = 0
@@ -735,21 +739,21 @@ final class UncheckedExpectation: @unchecked Sendable {
         let consumer2 = makeConsumingTaskWithIndex(2)
         expectEqual(await controlIterator.next(isolation: #isolation), 2)
 
-        // Ensure the iterators are suspended
+        // Ensure both consumers are suspended
         await MainActor.run {}
 
-        // Terminate the stream by throwing
+        // Terminate the stream with `thrownError`
+        // while both consumers are suspended
         continuation.finish(throwing: thrownError)
 
-        // Ensure the consuming Tasks both complete
+        // Ensure both consumers complete
         _ = await consumer1.value
         _ = await consumer2.value
 
-        // Ensure that all, but the first consumer return nil
-        expectEqual(nilCount, 1)
-
-        // Ensure error was only thrown once
+        // Ensure that one consumer throws the error
+        // while the other returns `nil`
         expectEqual(errorCount, 1)
+        expectEqual(nilCount, 1)
       }
 
       // MARK: - Buffering Policies
@@ -1307,19 +1311,51 @@ final class UncheckedExpectation: @unchecked Sendable {
       }
 
       tests.test("onTermination not called after stream is terminal") {
-        nonisolated(unsafe) var counter = 0
-        let (_, continuation) = AsyncStream<String>.makeStream()
-        continuation.onTermination = { @Sendable _ in counter += 1 }
+        nonisolated(unsafe) var terminationCounter = 0
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
+
+        // Finish the stream
         continuation.finish()
-        expectEqual(counter, 0)
+
+        // Assign a new termination handler
+        // after the stream has been terminated
+        continuation.onTermination = { _ in
+          terminationCounter += 1
+        }
+
+        // Finish the terminated stream again
+        continuation.finish()
+
+        // The stream calls its `onTermination` handler at most once.
+        // Since the assignment occurred after the call to `finish()`,
+        // this should be a no-op.
+        expectEqual(terminationCounter, 0)
+
+        withExtendedLifetime(stream) {}
       }
 
       tests.test("onTermination not called after stream is terminal throwing") {
-        nonisolated(unsafe) var counter = 0
-        let (_, continuation) = AsyncThrowingStream<String, Error>.makeStream()
-        continuation.onTermination = { @Sendable _ in counter += 1 }
+        nonisolated(unsafe) var terminationCounter = 0
+        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
+
+        // Finish the stream
         continuation.finish()
-        expectEqual(counter, 0)
+
+        // Assign a new termination handler
+        // after the stream has been terminated
+        continuation.onTermination = { _ in
+          terminationCounter += 1
+        }
+
+        // Finish the terminated stream again
+        continuation.finish()
+
+        // The stream calls its `onTermination` handler at most once.
+        // Since the assignment occurred after the call to `finish()`,
+        // this should be a no-op.
+        expectEqual(terminationCounter, 0)
+
+        withExtendedLifetime(stream) {}
       }
 
       // MARK: - for try await
