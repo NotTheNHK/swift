@@ -1358,6 +1358,44 @@ final class UncheckedExpectation: @unchecked Sendable {
         withExtendedLifetime(stream) {}
       }
 
+      tests.test("onTermination assigned during termination not called with a call to finish()") {
+        nonisolated(unsafe) var terminationCounter = 0
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
+
+        continuation.onTermination = { _ in
+          terminationCounter += 1
+          continuation.onTermination = { _ in
+            terminationCounter += 1
+          }
+          continuation.finish()
+        }
+
+        continuation.finish()
+
+        expectEqual(terminationCounter, 1)
+
+        withExtendedLifetime(stream) {}
+      }
+
+      tests.test("onTermination assigned during termination not called with a call to finish(throwing:)") {
+        nonisolated(unsafe) var terminationCounter = 0
+        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
+
+        continuation.onTermination = { _ in
+          terminationCounter += 1
+          continuation.onTermination = { _ in
+            terminationCounter += 1
+          }
+          continuation.finish(throwing: SomeError())
+        }
+
+        continuation.finish()
+
+        expectEqual(terminationCounter, 1)
+
+        withExtendedLifetime(stream) {}
+      }
+
       // MARK: - for try await
 
       tests.test("for try await") {
