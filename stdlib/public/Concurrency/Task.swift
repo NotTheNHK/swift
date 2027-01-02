@@ -990,7 +990,7 @@ public struct UnsafeCurrentTask {
   /// ### Interaction with Task Cancellation Shields
   ///
   /// The instance property `isCancelled`
-  /// is not contextual and therefore ignores cancellation shields.
+  /// is not contextual and therefore ignores task cancellation shields.
   /// If a task was cancelled and is executing with an active task cancellation shield,
   /// this property will return the _actual_ cancellation status of the specific task.
   /// Unlike the static ``Task/isCancelled-type.property`` property, this property doesn't reflect
@@ -1000,7 +1000,7 @@ public struct UnsafeCurrentTask {
   /// Use the static ``Task/isCancelled-type.property`` property
   /// when you need cancellation checking that respects task cancellation shields.
   ///
-  /// It is possible to determine if a shield is active and then actively determine
+  /// It is possible to determine if a task cancellation shields is active and then actively determine
   /// that the cancelled status should be temporarily ignored by using this pair of APIs:
   ///
   /// ```swift

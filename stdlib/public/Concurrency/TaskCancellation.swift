@@ -579,7 +579,7 @@ func _taskRemoveCancellationHandler(record: UnsafeRawPointer /*any cancellation 
 
 /// Enters a scope in which a task cancellation shield is active.
 ///
-/// Cancellation shields are primarily used to ensure some cleanup code will
+/// Task cancellation shields are primarily used to ensure some cleanup code will
 /// definitely run, even if the context in which the cleanup functions are called from
 /// is a cancelled task, and the functions may otherwise return early (due to observing
 /// the cancellation of the current task).
@@ -602,18 +602,18 @@ func _taskRemoveCancellationHandler(record: UnsafeRawPointer /*any cancellation 
 ///   }
 /// ```
 ///
-/// While inside a cancellation shield, `Task.isCancelled` returns `false` and
+/// While inside a task cancellation shield, `Task.isCancelled` returns `false` and
 /// `Task.checkCancellation()` does not throw, even if the surrounding task
 /// has been cancelled. Similarly task cancellation handlers do not trigger
 /// while executing in a shielded block of code.
 ///
-/// Once the shield scope exits, the task's actual
-/// cancellation status becomes observable again. Cancellation shields to not
+/// Once the task cancellation shield scope exits, the task's actual
+/// cancellation status becomes observable again. Task cancellation shields don't
 /// prevent the task from becoming cancelled, but only prevent observing the
-/// cancellation while executing inside a shielded scope.
+/// cancellation while executing inside a task cancellation shield scope.
 ///
-/// Cancellation shields also prevent cancellation from propagating to child tasks
-/// created within the shielded scope:
+/// Task cancellation shields also prevent cancellation from propagating to child tasks
+/// created within the task cancellation shield scope:
 ///
 /// ```swift
 /// let task = Task {
@@ -637,7 +637,7 @@ func _taskRemoveCancellationHandler(record: UnsafeRawPointer /*any cancellation 
 /// }
 /// ```
 ///
-/// Note that shielding the `addTask` call itself does not shield the child task:
+/// Note that shielding the `addTask` call itself doesn't shield the child task from observing cancellation:
 ///
 /// ```swift
 /// await withTaskGroup(of: Void.self) { group in
@@ -673,7 +673,7 @@ public nonisolated(nonsending) func withTaskCancellationShield<Value, Failure>(
 
 /// Enters a scope in which a task cancellation shield is active.
 ///
-/// Cancellation shields are primarily used to ensure some cleanup code will
+/// Task cancellation shields are primarily used to ensure some cleanup code will
 /// definitely run, even if the context in which the cleanup functions are called from
 /// is a cancelled task, and the functions may otherwise return early (due to observing
 /// the cancellation of the current task).
@@ -696,18 +696,18 @@ public nonisolated(nonsending) func withTaskCancellationShield<Value, Failure>(
 ///   }
 /// ```
 ///
-/// While inside a cancellation shield, `Task.isCancelled` returns `false` and
+/// While inside a task cancellation shield, `Task.isCancelled` returns `false` and
 /// `Task.checkCancellation()` does not throw, even if the surrounding task
 /// has been cancelled. Similarly task cancellation handlers do not trigger
 /// while executing in a shielded block of code.
 ///
-/// Once the shield scope exits, the task's actual
-/// cancellation status becomes observable again. Cancellation shields to not
+/// Once the task cancellation shield scope exits, the task's actual
+/// cancellation status becomes observable again. Task cancellation shields don't
 /// prevent the task from becoming cancelled, but only prevent observing the
-/// cancellation while executing inside a shielded scope.
+/// cancellation while executing inside a task cancellation shield scope.
 ///
-/// Cancellation shields also prevent cancellation from propagating to child tasks
-/// created within the shielded scope:
+/// Task cancellation shields also prevent cancellation from propagating to child tasks
+/// created within the task cancellation shield scope:
 ///
 /// ```swift
 /// let task = Task {
@@ -731,7 +731,7 @@ public nonisolated(nonsending) func withTaskCancellationShield<Value, Failure>(
 /// }
 /// ```
 ///
-/// Note that shielding the `addTask` call itself does not shield the child task:
+/// Note that shielding the `addTask` call itself doesn't shield the child task from observing cancellation:
 ///
 /// ```swift
 /// await withTaskGroup(of: Void.self) { group in
